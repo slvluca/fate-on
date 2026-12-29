@@ -28,7 +28,7 @@ public class Ressources {
   }
   static byte[] T(string c, string v) { return Noeud(c, Encoding.Unicode.GetBytes(v + "\0"), v.Length + 1, 1); }
   static void Poser(IntPtr h, int t, int n, byte[] d) { if (!UpdateResource(h, (IntPtr)t, (IntPtr)n, 0, d, d.Length)) throw new System.ComponentModel.Win32Exception(); }
-  public static void Habiller(string exe, string ico, string nom) {
+  public static void Habiller(string exe, string ico, string nom, string ver) {
     var b = File.ReadAllBytes(ico); int n = BitConverter.ToUInt16(b, 4);
     var h = BeginUpdateResource(exe, false); if (h == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
     var g = new MemoryStream(); g.Write(b, 0, 6);
@@ -39,16 +39,17 @@ public class Ressources {
     }
     Poser(h, 14, 1, g.ToArray());
     var fixe = new byte[52]; Action<int, uint> f = (i, v) => BitConverter.GetBytes(v).CopyTo(fixe, i);
-    f(0, 0xFEEF04BD); f(4, 0x10000); f(8, 0x10000); f(16, 0x10000); f(24, 0x3F); f(32, 0x40004); f(36, 1);
+    f(0, 0xFEEF04BD); f(4, 0x10000); var p = Array.ConvertAll(ver.Split((char)46), uint.Parse); f(8, p[0] << 16 | p[1]); f(12, p[2] << 16); f(16, p[0] << 16 | p[1]); f(20, p[2] << 16); f(24, 0x3F); f(32, 0x40004); f(36, 1);
     Poser(h, 16, 1, Noeud("VS_VERSION_INFO", fixe, 52, 0,
-      Noeud("StringFileInfo", new byte[0], 0, 1, Noeud("040904b0", new byte[0], 0, 1, T("FileDescription", nom), T("ProductName", nom), T("FileVersion", "1.0"), T("ProductVersion", "1.0"))),
+      Noeud("StringFileInfo", new byte[0], 0, 1, Noeud("040904b0", new byte[0], 0, 1, T("FileDescription", nom), T("ProductName", nom), T("FileVersion", ver), T("ProductVersion", ver))),
       Noeud("VarFileInfo", new byte[0], 0, 1, Noeud("Translation", new byte[] { 9, 4, 0xB0, 4 }, 4, 0))));
     if (!EndUpdateResource(h, false)) throw new System.ComponentModel.Win32Exception();
   }
 }
 '@
+$version = [regex]::Match((Get-Content "$r\Cargo.toml" -Raw), '(?m)^version = "(.+?)"').Groups[1].Value
 $neuf = "$r\target\essai\Fate On.exe"
 Copy-Item "$r\target\essai\release\fate-on.exe" $neuf -Force
-[Ressources]::Habiller($neuf, "$r\assets\fate.ico", 'Fate On')
+[Ressources]::Habiller($neuf, "$r\assets\fate.ico", 'Fate On', $version)
 if (-not $Essai) { Copy-Item $neuf "$r\Fate On.exe" -Force; $neuf = "$r\Fate On.exe" }
 "pret : $neuf"

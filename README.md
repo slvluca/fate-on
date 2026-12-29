@@ -11,7 +11,7 @@
 | Spotify for Windows (7 processes) | about 880 MB |
 | **Fate On, player included** | **76 to 88 MB** |
 
-Private memory of all processes, measured on Windows 11 with a 1456 x 920 window. Your numbers will vary a little with the window size and the pages you open.
+Private memory of all processes, measured on Windows 11 with a 1456 x 920 window. Your numbers will vary a little with the window size and the pages you open: a playlist of more than 1,500 songs brings it to about 95 MB.
 
 How it stays small:
 
