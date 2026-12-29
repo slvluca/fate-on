@@ -32,17 +32,9 @@ How it stays small:
 
 ## Install
 
-You need Windows 11, Spotify Premium and [Rust](https://rustup.rs).
+You need Windows 11 and Spotify Premium.
 
-1. **Build it.**
-
-   ```powershell
-   git clone https://github.com/slvluca/fate-on
-   cd fate-on
-   powershell -ExecutionPolicy Bypass -File construire.ps1
-   ```
-
-   The script leaves `Fate On.exe` in the project folder.
+1. **Get Fate On.** Download the zip from the [latest release](https://github.com/slvluca/fate-on/releases/latest) and extract it where you want to keep it. The file is not signed, so Windows may show a warning the first time: choose **More info**, then **Run anyway**. You can also [build it yourself](#build-it-yourself).
 
 2. **Add Soloist.** Download the Windows build from [Spotify's page](https://developer.spotify.com/personal/documentation/soloist/reference/downloads-and-updates) and extract it into a `soloist` folder next to `Fate On.exe`. Create your own key on the [Soloist API key page](https://developer.spotify.com/dashboard/soloist), then save it once:
 
@@ -72,6 +64,18 @@ You need Windows 11, Spotify Premium and [Rust](https://rustup.rs).
 | `Ctrl` `M` | Mini player |
 | `Ctrl` `+` `-` | Zoom |
 
+## Build it yourself
+
+With [Rust](https://rustup.rs) installed:
+
+```powershell
+git clone https://github.com/slvluca/fate-on
+cd fate-on
+powershell -ExecutionPolicy Bypass -File construire.ps1
+```
+
+The script leaves `Fate On.exe` in the project folder.
+
 ## The code
 
 The source comments are in French. `src/ui.rs` is the interface, `src/corde.rs` the string, `src/dessin.rs` the thin layer over Direct2D, `src/soloist.rs` and `src/api.rs` the two links to Spotify. The video is made by the app itself, frame by frame, from `src/ui/film.rs`: its songs, artists and covers are invented.
@@ -82,6 +86,6 @@ cargo test
 
 ## Licence
 
-The code is under the [MIT licence](LICENSE). The Abhaya Libre font is under the [SIL Open Font License](assets/OFL.txt). The disc artwork and the wallpaper in the video belong to their authors and are not covered by the MIT licence.
+The code is under the [MIT licence](LICENSE). The Abhaya Libre font is under the [SIL Open Font License](assets/OFL.txt), and the libraries it uses are listed in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt). The disc artwork and the wallpaper in the video belong to their authors and are not covered by the MIT licence.
 
 Fate On is an independent project, not affiliated with or endorsed by Spotify. Soloist is not included and must be downloaded from Spotify.

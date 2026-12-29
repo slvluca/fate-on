@@ -6,6 +6,8 @@ $r = $PSScriptRoot
 # Un Rust propre au projet s'il existe dans outils, sinon celui du PC.
 $cargo = 'cargo'
 if (Test-Path "$r\outils\cargo\bin\cargo.exe") { $env:CARGO_HOME = "$r\outils\cargo"; $env:RUSTUP_HOME = "$r\outils\rustup"; $cargo = "$r\outils\cargo\bin\cargo.exe" }
+# Sans cela, Rust écrirait dans l'exe les chemins du PC qui compile.
+$env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$r=." + [char]0x1f + "--remap-path-prefix=$env:USERPROFILE=~"
 $ErrorActionPreference = 'Continue'
 & $cargo build --release --manifest-path "$r\Cargo.toml" --target-dir "$r\target\essai" --message-format short
 if ($LASTEXITCODE -ne 0) { exit 1 }
