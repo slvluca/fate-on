@@ -20,7 +20,7 @@ pub struct Carte {
 }
 impl Carte { pub fn id(&self) -> &str { self.uri.rsplit(':').next().unwrap_or("") } }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Piste {
     pub uri: String,
     pub nom: String,
@@ -31,6 +31,8 @@ pub struct Piste {
     pub duree: u64,
     pub petite: String,
     pub grande: String,
+    pub ajoute: String, // date d'ajout à la playlist, vide si Spotify ne la donne pas
+    pub rang: u32,      // place dans la playlist, quel que soit le tri
 }
 
 pub enum Dem {
@@ -101,7 +103,7 @@ fn piste(v: &Value) -> Option<Piste> {
         artistes: if v["artists"].is_array() { artistes(&v["artists"]) } else { txt(&v["show"]["name"]) },
         qui: liste(&v["artists"]).iter().map(|a| (txt(&a["uri"]), txt(&a["name"]))).collect(),
         album: txt(&v["album"]["name"]), lien_album: txt(&v["album"]["uri"]), duree: v["duration_ms"].as_u64().unwrap_or(0),
-        petite: image(&v["album"]["images"], 40), grande: image(&v["album"]["images"], 200),
+        petite: image(&v["album"]["images"], 40), grande: image(&v["album"]["images"], 200), ..Default::default()
     })
 }
 
@@ -164,22 +166,37 @@ fn ouvrir(c: &Carte, page: u32) -> Result<(), String> {
         envoyer(Evt::Cartes { page, cartes });
         return Ok(());
     }
-    let mut suite = Some(match c.genre {
-        Genre::Aimes => "/me/tracks?limit=50".to_string(),
-        Genre::Album => format!("/albums/{}/tracks?limit=50", c.id()),
-        _ => format!("/playlists/{}/items?limit=100&additional_types=track,episode", c.id()),
-    });
-    while let Some(u) = suite {
-        if !actuel() { return Ok(()); }
-        let v = appel("GET", &u, None)?;
-        let pistes = liste(&v["items"]).iter().filter_map(|e| {
+    // Pour les playlists, seulement ce qui sert : les réponses sont bien plus légères.
+    let quoi = "uri,name,duration_ms,artists(uri,name),album(uri,name,images),show(name)";
+    let (base, pas) = match c.genre {
+        Genre::Aimes => ("/me/tracks?limit=50".to_string(), 50),
+        Genre::Album => (format!("/albums/{}/tracks?limit=50", c.id()), 50),
+        _ => (format!("/playlists/{}/items?limit=100&additional_types=track,episode&fields=total,items(added_at,item({quoi}),track({quoi}))", c.id()), 100),
+    };
+    let lire = |v: &Value| -> Vec<Piste> {
+        liste(&v["items"]).iter().filter_map(|e| {
             let t = if e["item"].is_object() { &e["item"] } else if e["track"].is_object() { &e["track"] } else { e };
             let mut p = piste(t)?;
+            p.ajoute = e["added_at"].as_str().filter(|d| !d.starts_with("1970")).unwrap_or("").into();
             if c.genre == Genre::Album { p.album = c.nom.clone(); p.petite = c.petite.clone(); }
             Some(p)
-        }).collect();
-        suite = v["next"].as_str().map(String::from);
-        envoyer(Evt::Pistes { page, pistes, total: v["total"].as_u64().unwrap_or(0) as usize, fini: suite.is_none() });
+        }).collect()
+    };
+    let v = appel("GET", &base, None)?;
+    let total = v["total"].as_u64().unwrap_or(0) as usize;
+    envoyer(Evt::Pistes { page, pistes: lire(&v), total, fini: total <= pas });
+    drop(v);
+    // La suite arrive par groupes de pages demandées ensemble, et reste dans l'ordre.
+    let debuts: Vec<usize> = (pas..total).step_by(pas).collect();
+    for (i, g) in debuts.chunks(4).enumerate() {
+        if !actuel() { return Ok(()); }
+        let r: Vec<Result<Vec<Piste>, String>> = std::thread::scope(|s| {
+            let t: Vec<_> = g.iter().map(|d| { let (base, lire) = (&base, &lire); s.spawn(move || appel("GET", &format!("{base}&offset={d}"), None).map(|v| lire(&v))) }).collect();
+            t.into_iter().map(|t| t.join().unwrap_or_else(|_| Err("Spotify error".into()))).collect()
+        });
+        let mut pistes = Vec::new();
+        for r in r { pistes.extend(r?); }
+        envoyer(Evt::Pistes { page, pistes, total, fini: (i + 1) * 4 >= debuts.len() });
     }
     Ok(())
 }
@@ -251,12 +268,18 @@ fn jouer(ctx: Option<String>, uri: Option<String>, uris: Vec<String>) -> Result<
     let c = match (&ctx, &uri) {
         (Some(c), Some(u)) => json!({"context_uri": c, "offset": {"uri": u}}),
         (Some(c), None) => json!({"context_uri": c}),
+        (None, Some(u)) => json!({"uris": uris, "offset": {"uri": u}}),
         _ => json!({"uris": uris}),
     };
     let chemin = format!("/me/player/play?device_id={}", enc(&appareil()?));
     match appel("PUT", &chemin, Some(c)) {
         // Certains contextes sont refusés : on envoie alors les titres eux-mêmes.
         Err(_) if ctx.is_some() && !uris.is_empty() => appel("PUT", &chemin, Some(json!({"uris": uris}))).map(|_| ()),
+        // Trop de titres d'un coup : on s'en tient aux cent qui suivent.
+        Err(_) if ctx.is_none() && uris.len() > 100 => {
+            let d = uri.and_then(|u| uris.iter().position(|v| *v == u)).unwrap_or(0);
+            appel("PUT", &chemin, Some(json!({"uris": uris[d..].iter().take(100).collect::<Vec<_>>()}))).map(|_| ())
+        }
         r => r.map(|_| ()),
     }
 }

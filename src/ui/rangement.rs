@@ -174,6 +174,7 @@ impl App {
             v.swap(i, (g % (i as u64 + 1)) as usize);
         }
         v.truncate(100);
+        self.joue_trie = None;
         let _ = self.tx_jeu.send(Dem::Jouer { contexte: None, uri: None, uris: v });
     }
 

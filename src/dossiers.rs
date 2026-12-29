@@ -2,11 +2,12 @@
 //! Spotify ne donne pas ses dossiers aux autres applis : ceux-ci restent sur ce PC.
 use crate::auth;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 pub struct Dossier { pub id: String, pub nom: String, pub dedans: Vec<String> }
-/// `tri` : 0 récents, 1 alphabétique, 2 à la main.
+/// `tri` : 0 récents, 1 alphabétique, 2 à la main. `tris` : le tri des titres de chaque playlist (voir ui/tri.rs).
 #[derive(Default)]
-pub struct Rangement { pub ordre: Vec<String>, pub dossiers: Vec<Dossier>, pub tri: u8 }
+pub struct Rangement { pub ordre: Vec<String>, pub dossiers: Vec<Dossier>, pub tri: u8, pub tris: BTreeMap<String, u8> }
 
 fn fichier() -> std::path::PathBuf { auth::dossier().join(if std::env::var_os("LECTEUR_CAPTURE").is_some() { "dossiers-essai.json" } else { "dossiers.json" }) }
 fn textes(v: &Value) -> Vec<String> { v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() }
@@ -16,6 +17,7 @@ impl Rangement {
         let v: Value = std::fs::read(fichier()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         Rangement {
             ordre: textes(&v["ordre"]), tri: v["tri"].as_u64().unwrap_or(0) as u8 % 3,
+            tris: v["tris"].as_object().map(|o| o.iter().filter_map(|(u, m)| Some((u.clone(), m.as_u64().filter(|m| (1..=4).contains(m))? as u8))).collect()).unwrap_or_default(),
             dossiers: v["dossiers"].as_array().map(|a| a.iter().filter_map(|d| Some(Dossier { id: d["id"].as_str()?.into(), nom: d["nom"].as_str()?.into(), dedans: textes(&d["dedans"]) })).collect()).unwrap_or_default(),
         }
     }
@@ -23,7 +25,7 @@ impl Rangement {
         let d: Vec<Value> = self.dossiers.iter().map(|d| json!({"id": d.id, "nom": d.nom, "dedans": d.dedans})).collect();
         // Écrit à côté puis renommé : une coupure ne peut pas laisser un fichier à moitié écrit.
         let t = fichier().with_extension("tmp");
-        if std::fs::write(&t, json!({"tri": self.tri, "ordre": self.ordre, "dossiers": d}).to_string()).is_ok() { let _ = std::fs::rename(t, fichier()); }
+        if std::fs::write(&t, json!({"tri": self.tri, "tris": self.tris, "ordre": self.ordre, "dossiers": d}).to_string()).is_ok() { let _ = std::fs::rename(t, fichier()); }
     }
     pub fn trouver(&self, id: &str) -> Option<&Dossier> { self.dossiers.iter().find(|d| d.id == id) }
     pub fn trouver_mut(&mut self, id: &str) -> Option<&mut Dossier> { self.dossiers.iter_mut().find(|d| d.id == id) }

@@ -51,7 +51,7 @@ fn piste(a: usize, t: usize) -> Piste {
     let (album, q, c, titres) = ALBUMS[a];
     Piste {
         uri: format!("spotify:track:{a}x{t}"), nom: titres[t].into(), artistes: ARTISTES[q].into(), qui: vec![(format!("spotify:artist:{q}"), ARTISTES[q].into())],
-        album: album.into(), lien_album: format!("spotify:album:{a}"), duree: 158_000 + ((a * 37 + t * 53) % 110) as u64 * 1000, petite: pochette(c), grande: pochette(c),
+        album: album.into(), lien_album: format!("spotify:album:{a}"), duree: 158_000 + ((a * 37 + t * 53) % 110) as u64 * 1000, petite: pochette(c), grande: pochette(c), ..Default::default()
     }
 }
 fn carte(genre: Genre, uri: String, nom: &str, sous: String, c: u8) -> Carte { Carte { genre, uri, nom: nom.into(), sous, petite: pochette(c), grande: pochette(c) } }
@@ -147,7 +147,7 @@ impl Film {
         let a = &mut self.app;
         a.couleurs = false; a.style = 0; a.signe = true; a.visible = true; a.lat = 350.;
         a.l.connecte = Some(true); a.l.volume = 62;
-        a.rang = Rangement { tri: 2, ordre: ["spotify:playlist:0", "dossier:1", "spotify:playlist:1", "spotify:playlist:2", "spotify:playlist:3", "spotify:playlist:4"].map(String::from).to_vec(),
+        a.rang = Rangement { tri: 2, tris: Default::default(), ordre: ["spotify:playlist:0", "dossier:1", "spotify:playlist:1", "spotify:playlist:2", "spotify:playlist:3", "spotify:playlist:4"].map(String::from).to_vec(),
             dossiers: vec![Dossier { id: "dossier:1".into(), nom: "Weekend".into(), dedans: [5, 6, 7].map(|i| format!("spotify:playlist:{i}")).to_vec() }] };
         self.fenetre(GRANDE, 1.12, 1.7, (LV / 2., 507.));
         let mut playlists = vec![carte(Genre::Aimes, "spotify:user:me:collection".into(), "Liked Songs", "Playlist . 412 songs".into(), 0)];

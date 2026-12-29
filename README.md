@@ -26,6 +26,7 @@ How it stays small:
 - A progress bar that is a real string: it vibrates with the music and you can pluck it. A waveform and a plain line are there too
 - Folders: drop a playlist on another one, or drag to set your own order
 - Add any song to a playlist or to the queue
+- Sort a playlist by date added or by artist, and play it in that order
 - A glass window that blurs whatever is behind it, or colours taken from the album cover
 - A mini player, media keys and a tray icon
 

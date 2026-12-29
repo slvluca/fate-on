@@ -23,6 +23,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 mod ouverture;
 mod rangement;
+mod tri;
 #[cfg(feature = "film")]
 pub mod film;
 use rangement::{Flot, Tenu};
@@ -45,7 +46,7 @@ enum Prise { Rien, Avance, Volume, Colonne, Ascenseur(usize) }
 
 #[derive(Clone)]
 enum Act {
-    Accueil, Recherche, Champ(Champ), Effacer(Champ), Hist(i32), Filtre(u8), Tri, Grille(u8), File, Menu, Recharger, Connexion,
+    Accueil, Recherche, Champ(Champ), Effacer(Champ), Hist(i32), Filtre(u8), Tri, TriPage(u8), Grille(u8), File, Menu, Recharger, Connexion,
     Carte(Carte), JouerCarte(Carte), Piste(usize), PisteFile(usize), Ajouter(Piste), Choisir(Option<Carte>), FermerChoix,
     NouveauDossier, Sortir(String), SupprimerDossier, JouerDossier,
     Lecture, Suivant, Precedent, Aleatoire, Repeter, Muet, VueLecture, Style, Mini, Fenetre(u32), Prise(Prise),
@@ -148,6 +149,7 @@ pub struct App {
     q: String, filtre: String,
     genre: u8,
     rang: Rangement, tenu: Option<Tenu>, flots: Vec<Flot>, dernier_flot: Instant, pose: Instant, regard: (f32, f32), souffle: f32, vise_flot: Option<usize>, temps: f32,
+    joue_trie: Option<(String, Vec<String>)>, // page lancée dans son ordre trié, et les titres envoyés
     logo: Option<(u32, ID2D1Bitmap)>, grains: Grains, revenu: Instant, // disque du bandeau, formé depuis `revenu`
     nom: String, suppr: Option<Instant>, ouvre: f32, // nom en cours de frappe, suppression demandée, ouverture de l'éventail
     def: [f32; 3], cible: [f32; 3], max: [f32; 3], // colonne, page, choix de playlist
@@ -212,7 +214,7 @@ fn piste_sol(v: &Value) -> Option<Piste> {
         qui: d["creators"].as_array().map(|a| a.iter().filter_map(|c| Some((c["entity"]["uri"].as_str()?.to_string(), c["entity"]["decorations"]["identity"]["name"].as_str()?.to_string()))).collect()).unwrap_or_default(),
         album: d["parent"]["entity"]["decorations"]["identity"]["name"].as_str().unwrap_or("").into(),
         lien_album: d["parent"]["entity"]["uri"].as_str().unwrap_or("").into(),
-        duree: d["playback"]["duration_ms"].as_u64().unwrap_or(0), petite: img.into(), grande: grd.into(),
+        duree: d["playback"]["duration_ms"].as_u64().unwrap_or(0), petite: img.into(), grande: grd.into(), ..Default::default()
     })
 }
 
@@ -238,7 +240,7 @@ impl App {
             vue: Vue::Accueil, hist: vec![Vue::Accueil], ici: 0, pistes: vec![], cartes: vec![], total: 0, fini: true,
             champ: Champ::Aucun, q: String::new(), filtre: String::new(), genre: 0,
             rang: Rangement::lire(), tenu: None, flots: vec![], dernier_flot: nu, pose: nu, regard: (0., 0.), souffle: 0., vise_flot: None, temps: 0., 
-            logo: None, grains: Grains::nouveau(26), revenu: nu, nom: String::new(), suppr: None, ouvre: 0.,
+            joue_trie: None, logo: None, grains: Grains::nouveau(26), revenu: nu, nom: String::new(), suppr: None, ouvre: 0.,
             def: [0.; 3], cible: [0.; 3], max: [0.; 3], choix: None, dans_choix: false, miennes: vec![], avis: String::new(), avis_vu: false,
             mesures: std::env::var_os("LECTEUR_CAPTURE").is_some(), rapide: false, tour: 0,
         };
@@ -559,7 +561,7 @@ impl App {
                 self.vue = Vue::Accueil; self.hist = vec![Vue::Accueil]; self.ici = 0;
                 self.trier();
             }
-            Evt::Ajoute { uri, piste } => {
+            Evt::Ajoute { uri, mut piste } => {
                 // Le compte et la page se mettent à jour sans recharger.
                 self.memo.retain(|m| m.uri != uri);
                 if let Some(c) = self.playlists.iter_mut().find(|c| c.uri == uri) {
@@ -568,7 +570,11 @@ impl App {
                 self.trier();
                 if matches!(&self.vue, Vue::Page(c) if c.uri == uri) && self.fini {
                     self.total += 1;
-                    if uri.ends_with(":collection") { self.pistes.insert(0, piste); } else { self.pistes.push(piste); }
+                    piste.ajoute = tri::maintenant();
+                    // Un titre liké passe devant tous les autres.
+                    if uri.ends_with(":collection") { self.pistes.iter_mut().for_each(|p| p.rang += 1); piste.rang = 0; } else { piste.rang = self.pistes.len() as u32; }
+                    self.pistes.push(piste);
+                    self.ranger_titres();
                 }
             }
             Evt::Bibliotheque { playlists, suivis, albums, tops, recents, miennes } => {
@@ -587,7 +593,9 @@ impl App {
                 if let Vue::Dossier(id) = &self.vue { let n = self.dedans(id).len().max(1); self.poser_flots(&pistes, 16usize.div_ceil(n).max(3)); }
                 // L'en-tête est déjà là : seule la liste entre.
                 if self.remplacer { self.pistes.clear(); self.cartes.clear(); self.remplacer = false; } else if self.pistes.is_empty() && !matches!(self.vue, Vue::Dossier(_)) { self.animer_liste(); }
-                self.pistes.extend(pistes); self.total = total; self.fini = fini;
+                let n = self.pistes.len() as u32;
+                self.pistes.extend(pistes.into_iter().zip(n..).map(|(p, rang)| Piste { rang, ..p })); self.total = total; self.fini = fini;
+                if fini && self.mode() != 0 { self.ranger_titres(); self.animer_liste(); }
             },
             Evt::Entete { page, carte } => if page == PAGE.load(Ordering::Relaxed) {
                 if let Vue::Page(c) = &mut self.vue { *c = carte; self.hist[self.ici] = self.vue.clone(); }
@@ -979,7 +987,7 @@ impl App {
         // La page quittée est gardée si elle était complète.
         let (pistes, cartes) = (std::mem::take(&mut self.pistes), std::mem::take(&mut self.cartes));
         if let Some((uri, quand)) = self.ouverte.take() {
-            if uri != "?" && self.fini && pistes.len() <= 500 && !(pistes.is_empty() && cartes.is_empty()) {
+            if uri != "?" && self.fini && pistes.len() <= 2500 && !(pistes.is_empty() && cartes.is_empty()) {
                 self.memo.retain(|m| m.uri != uri);
                 self.memo.push(Memo { uri, quand, pistes, cartes, total: self.total });
                 if self.memo.len() > 6 { self.memo.remove(0); }
@@ -1014,6 +1022,7 @@ impl App {
                     let m = self.memo.remove(i);
                     self.pistes = m.pistes; self.cartes = m.cartes; self.total = m.total;
                     self.ouverte = Some((m.uri, m.quand));
+                    self.ranger_titres();
                 } else {
                     self.fini = false;
                     self.ouverte = Some((c.uri.clone(), Instant::now()));
@@ -1062,6 +1071,7 @@ impl App {
             Act::SupprimerDossier => self.supprimer_dossier(),
             Act::JouerDossier => self.jouer_dossier(),
             Act::Sortir(u) => if let Vue::Dossier(id) = self.vue.clone() { self.rang.sortir(&u); self.dossier_change(&id); },
+            Act::TriPage(i) => self.trier_page(i),
             Act::Grille(g) => self.aller(Vue::Grille(g)),
             Act::File => if matches!(self.vue, Vue::File) { self.historique(-1) } else { self.aller(Vue::File) },
             Act::Menu => unsafe { let _ = PostMessageW(self.h, M_MENU, WPARAM(0), LPARAM(0)); },
@@ -1079,16 +1089,16 @@ impl App {
             Act::Carte(c) if c.genre == Genre::Dossier => self.aller(Vue::Dossier(c.uri)),
             Act::Carte(c) => self.aller(Vue::Page(c)),
             Act::JouerCarte(c) => {
-                if self.l.contexte == c.uri && self.l.actif { return self.agir(Act::Lecture); }
-                let uris = self.pistes.iter().take(100).map(|p| p.uri.clone()).collect();
-                let _ = self.tx_jeu.send(Dem::Jouer { contexte: Some(c.uri), uri: None, uris });
+                if self.page_joue(&c.uri) && self.l.actif { return self.agir(Act::Lecture); }
+                self.lancer_page(c.uri, None);
             }
             Act::Piste(i) => {
                 let Some(p) = self.pistes.get(i) else { return };
                 if self.l.actif && self.l.piste.as_ref().is_some_and(|q| q.uri == p.uri) { return self.agir(Act::Lecture); }
-                let contexte = match &self.vue { Vue::Page(c) if c.genre != Genre::Artiste => Some(c.uri.clone()), _ => None };
+                if let Vue::Page(c) = &self.vue { if c.genre != Genre::Artiste { return self.lancer_page(c.uri.clone(), Some(i)); } }
                 let uris = self.pistes[i..].iter().take(100).map(|p| p.uri.clone()).collect();
-                let _ = self.tx_jeu.send(Dem::Jouer { contexte, uri: Some(p.uri.clone()), uris });
+                let _ = self.tx_jeu.send(Dem::Jouer { contexte: None, uri: Some(p.uri.clone()), uris });
+                self.joue_trie = None;
             }
             Act::PisteFile(i) => for _ in 0..=i.min(20) { self.sol("skip_next"); },
             Act::Ajouter(p) => self.ouvrir_choix(p),
@@ -1403,7 +1413,7 @@ impl App {
             self.ouvre = s.max(vise);
             let x = if etroit { z.x + (z.l - 54.) / 2. } else { z.x + 24. };
             self.vignette(c, 54., grossir(r(x, y + 10., 54., 54.), 1. + 0.05 * s + 0.08 * vise), false);
-            let joue = self.l.piste.is_some() && !self.l.contexte.is_empty() && (self.l.contexte == c.uri || self.rang.trouver(&c.uri).is_some_and(|d| d.dedans.contains(&self.l.contexte)));
+            let joue = self.l.piste.is_some() && (self.page_joue(&c.uri) || self.rang.trouver(&c.uri).is_some_and(|d| d.dedans.iter().any(|u| self.page_joue(u))));
             if !etroit {
                 let l = z.l - 122. - if joue { 34. } else { 0. };
                 self.d.texte(&c.nom, r(z.x + 94., y + 11., l, 27.), 18., 1, Al::G, if joue { self.accent } else { BLANC });
@@ -1589,7 +1599,7 @@ impl App {
             if s > 0.02 && c.genre != Genre::Artiste {
                 let op = self.d.op;
                 self.d.op = op * s;
-                let joue = self.l.joue && self.l.contexte == c.uri;
+                let joue = self.l.joue && self.page_joue(&c.uri);
                 self.bouton_lecture(cx + lc - 44., cy + lc - 44. + (1. - s) * 12., 21., 1000 + i, joue, Act::JouerCarte(c.clone()), z);
                 if matches!(self.vue, Vue::Dossier(_)) { self.bouton(0xE711, cx + lc - 34., cy + 34., 13., Act::Sortir(c.uri.clone()), 3000 + i, None, z); }
                 self.d.op = op;
@@ -1603,6 +1613,9 @@ impl App {
         let v = if file { std::mem::take(&mut self.file) } else { std::mem::take(&mut self.pistes) };
         let album = !matches!(&self.vue, Vue::Page(c) if c.genre == Genre::Album) && z.l > 600.;
         let (x0, l) = (z.x + 28., z.l - 56.);
+        // La date d'ajout, si la place le permet.
+        let date = !file && album && l > 900. && matches!(self.vue, Vue::Page(_)) && v.iter().any(|p| !p.ajoute.is_empty());
+        let ici_date = tri::ici();
         let deb = ((z.y - y0) / 68.).floor().max(0.) as usize;
         for (i, p) in v.iter().enumerate().skip(deb) {
             let y = y0 + i as f32 * 68.;
@@ -1627,7 +1640,8 @@ impl App {
             self.d.texte(&duree(p.duree), r(x0 + l - 78., y, 58., 64.), 15.5, 0, Al::D, blanc(0.65));
             self.hit(b, z, if file { Act::PisteFile(i) } else { Act::Piste(i) });
             self.artistes(p, r(x0 + 128. + dx, y + 33., lt, 24.), 15.5, 0.65, z);
-            if album { self.album(p, r(x0 + l * 0.5 + 76., y + 20., l * 0.5 - 212., 24.), 15.5, 0.65, z); }
+            if album { self.album(p, r(x0 + l * 0.5 + 76., y + 20., l * 0.5 - 212. - if date { 130. } else { 0. }, 24.), 15.5, 0.65, z); }
+            if date { self.d.texte(&tri::depuis(&p.ajoute, ici_date), r(x0 + l - 250., y, 114., 64.), 15.5, 0, Al::G, blanc(0.65)); }
             if s > 0.02 && !file {
                 self.d.op = op * s;
                 self.bouton(0xE710, x0 + l - 104., y + 32., 15., Act::Ajouter(p.clone()), 2000 + i, None, z);
@@ -1732,11 +1746,17 @@ impl App {
                     None => self.d.texte(&s, br, 18., 0, Al::G, blanc(0.75)),
                 }
                 {
-                    let on = self.l.joue && self.l.contexte == c.uri;
+                    let on = self.l.joue && self.page_joue(&c.uri);
                     self.bouton_lecture(x + 27., y + 184. + dy, 27., 50, on, Act::JouerCarte(c.clone()), z);
                     self.d.texte(if on { "Pause" } else { "Play" }, r(x + 70., y + 166. + dy, 100., 36.), 19., 1, Al::G, BLANC);
                 }
                 self.dessous = None;
+                if matches!(c.genre, Genre::Playlist | Genre::Aimes) && !self.pistes.is_empty() {
+                    // Fenêtre étroite : les choix passent sous la pochette.
+                    let large = lt > 520.;
+                    self.choix_tri(c.genre == Genre::Aimes, if large { z.x + z.l - 48. } else { z.x + 36. }, y + if large { 165. + dy } else { 234. + dy }, large, z);
+                    if !large { y += 36.; }
+                }
                 self.d.op = 1.;
                 y += 250.;
                 if c.genre == Genre::Artiste {
@@ -1749,7 +1769,7 @@ impl App {
                     y += 62.;
                     let v = self.cartes.clone();
                     y += self.cartes(&v, z, y);
-                } else if self.pistes.is_empty() {
+                } else if self.pistes.is_empty() || (!self.fini && self.mode() != 0) { // trié : on attend tous les titres plutôt que de les voir sauter
                     let t = if self.fini { "Spotify does not share the songs of this playlist, but Play works" } else { "Loading..." };
                     self.d.texte(t, r(z.x, y + 30., z.l, 40.), 17., 0, Al::C, blanc(0.7 * self.patience()));
                 } else { y += self.lignes(false, z, y); }
