@@ -2,8 +2,7 @@
 <h1 align="center">Fate On</h1>
 <p align="center">A Spotify player for Windows that runs in about 85 MB of memory.</p>
 
-<p align="center"><a href="docs/fate-on.mp4"><img src="docs/preview.webp" width="900" alt="Fate On in motion: opening, playlists, the string progress bar, folders, search and the mini player"></a></p>
-<p align="center"><a href="docs/fate-on.mp4">Watch the full video</a></p>
+<p align="center"><img src="docs/screenshot.png" width="900" alt="Fate On playing a piano playlist, with the library and folders on the left"></p>
 
 ## Low memory first
 
@@ -29,6 +28,8 @@ How it stays small:
 - Add any song to a playlist or to the queue
 - A glass window that blurs whatever is behind it, or colours taken from the album cover
 - A mini player, media keys and a tray icon
+
+[Watch it in motion](docs/fate-on.mp4)
 
 ## Install
 
